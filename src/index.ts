@@ -1,5 +1,5 @@
-if (typeof BigInt === "undefined") {
-  global.BigInt = require("big-integer");
+if (typeof BigInt === "undefined" && typeof require === "function") {
+  (globalThis as unknown as { BigInt: unknown }).BigInt = require("big-integer");
 }
 
 // Note: the order of exports is important here
@@ -21,3 +21,4 @@ export {
   MsgInstantiateContractResponse,
   MsgExecuteContractResponse,
 } from "./protobuf/secret/compute/v1beta1/msg";
+export { PubKey as Mldsa65PubKey } from "./protobuf/cosmos/crypto/mldsa65/keys";

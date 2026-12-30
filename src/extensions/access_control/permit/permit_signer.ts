@@ -34,16 +34,7 @@ export class PermitSigner {
   }
 
   /**
-   *
    * Signs a new permit based on the input parameters.
-   *
-   * @param owner
-   * @param chainId
-   * @param permitName
-   * @param allowedContracts
-   * @param permissions
-   * @param keplr - are we signing with keplr or not?
-   * @returns Permit
    */
   sign(
     owner: string,
@@ -68,42 +59,44 @@ export class PermitSigner {
   }
 
   /**
-   *
-   * This method will verify a permit according to a contract address and a submitting address (and a set of permissions)
-   * On failure an appropriate error will be thrown according to the type of error.
-   *
-   * @throws PermitError on any error or verification failure
-   *
-   * @param permit
-   * @param forAddress
-   * @param forContract
-   * @param permissions
+   * Verify a permit according to a contract address, submitting address,
+   * required permissions, and optional expected chain_id.
+   * On failure an appropriate PermitError is thrown.
    */
   verify(
     permit: Permit,
     forAddress: string,
     forContract: string,
     permissions: Permission[],
+    expectedChainId?: string,
   ): boolean {
-    return validatePermit(permit, forAddress, forContract, permissions);
+    return validatePermit(
+      permit,
+      forAddress,
+      forContract,
+      permissions,
+      true,
+      expectedChainId,
+    );
   }
 
   /**
-   * Variant of the verify method that returns a boolean value instead of throwing exceptions
-   *
-   * @param permit
-   * @param forAddress
-   * @param forContract
-   * @param permissions
-   *
-   * @returns boolean - true on success, false on verification failure
+   * Variant of the verify method that returns a boolean value instead of throwing exceptions.
    */
   verifyNoExcept(
     permit: Permit,
     forAddress: string,
     forContract: string,
     permissions: Permission[],
+    expectedChainId?: string,
   ): boolean {
-    return validatePermit(permit, forAddress, forContract, permissions, false);
+    return validatePermit(
+      permit,
+      forAddress,
+      forContract,
+      permissions,
+      false,
+      expectedChainId,
+    );
   }
 }

@@ -104,26 +104,34 @@ import {
 } from "../protobuf/secret/compute/v1beta1/msg";
 import { MsgToggleIbcSwitch } from "../protobuf/secret/emergencybutton/v1beta1/tx";
 import { RaAuthenticate } from "../protobuf/secret/registration/v1beta1/msg";
+import { V2MsgRegistryEntries } from "./v2_registry";
 
 export * from "./authz";
 export * from "./bank";
+export * from "./checkpoint";
 export * from "./compute";
 export * from "./distribution";
 export * from "./emergency_button";
 export * from "./evidence";
 export * from "./feegrant";
 export * from "./gov";
+export * from "./host";
+export * from "./legacyunwrap";
 export * from "./ibc_channel";
 export * from "./ibc_client";
 export * from "./ibc_connection";
 export * from "./ibc_fee";
 export * from "./ibc_transfer";
 export * from "./ibc_interchain_accounts";
+export * from "./pccs";
+export * from "./program";
 export * from "./slashing";
 export * from "./staking";
 export * from "./types";
 export * from "./upgrade";
+export * from "./vault";
 export * from "./vesting";
+export { V2MsgRegistryEntries } from "./v2_registry";
 
 export type MsgDecoder = {
   decode(input: Uint8Array): any;
@@ -234,4 +242,5 @@ export const MsgRegistry = new Map<string, MsgDecoder>([
   ["/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade", MsgSoftwareUpgrade],
   ["/cosmos.upgrade.v1beta1.MsgCancelUpgrade", MsgCancelUpgrade],
   ["/secret.emergencybutton.v1beta1.MsgToggleIbcSwitch", MsgToggleIbcSwitch],
+  ...V2MsgRegistryEntries,
 ]);

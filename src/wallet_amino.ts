@@ -8,12 +8,15 @@ import {
 import { OfflineDirectSigner as DirectSigner } from "@cosmjs/proto-signing";
 import { sha256 } from "@noble/hashes/sha256";
 import * as secp256k1 from "@noble/secp256k1";
-import * as bip32 from "bip32";
-import * as bip39 from "bip39";
+import { HDKey } from "@scure/bip32";
+import { generateMnemonic, mnemonicToSeedSync } from "@scure/bip39";
+import { wordlist as englishWordlist } from "@scure/bip39/wordlists/english";
 import { pubkeyToAddress } from "./utils";
 
 export const SECRET_COIN_TYPE = 529;
 export const SECRET_BECH32_PREFIX = "secret";
+
+const MAX_BIP32_CHILD_INDEX = 0x7fffffff;
 
 export type Signer = AminoSigner | DirectSigner;
 
@@ -58,11 +61,11 @@ export class AminoWallet {
    * @param {String} mnemonic Import mnemonic or generate random if empty
    * @param {Number} [options.hdAccountIndex] The account index in the HD derivation path. Defaults to `0`.
    * @param {Number} [options.coinType] The coin type in the HD derivation path. Defaults to Secret's `529`.
-   * @param {String} [options.bech32Prefix] The bech32 prefix for the account's address. Defaults tp `"secret"`
+   * @param {String} [options.bech32Prefix] The bech32 prefix for the account's address. Defaults to `"secret"`
    */
   constructor(mnemonic: string = "", options: WalletOptions = {}) {
     if (mnemonic === "") {
-      mnemonic = bip39.generateMnemonic(256 /* 24 words */);
+      mnemonic = generateMnemonic(englishWordlist, 256 /* 24 words */);
     }
     this.mnemonic = mnemonic;
 
@@ -70,9 +73,24 @@ export class AminoWallet {
     this.coinType = options.coinType ?? SECRET_COIN_TYPE;
     this.bech32Prefix = options.bech32Prefix ?? SECRET_BECH32_PREFIX;
 
-    const seed = bip39.mnemonicToSeedSync(this.mnemonic);
-    const node = bip32.fromSeed(seed);
-    const secretHD = node.derivePath(
+    if (
+      !Number.isInteger(this.hdAccountIndex) ||
+      this.hdAccountIndex < 0 ||
+      this.hdAccountIndex > MAX_BIP32_CHILD_INDEX
+    ) {
+      throw new Error("hdAccountIndex must be a non-negative 31-bit integer");
+    }
+    if (
+      !Number.isInteger(this.coinType) ||
+      this.coinType < 0 ||
+      this.coinType > MAX_BIP32_CHILD_INDEX
+    ) {
+      throw new Error("coinType must be a non-negative 31-bit integer");
+    }
+
+    const seed = mnemonicToSeedSync(this.mnemonic);
+    const node = HDKey.fromMasterSeed(seed);
+    const secretHD = node.derive(
       `m/44'/${this.coinType}'/0'/0/${this.hdAccountIndex}`,
     );
     const privateKey = secretHD.privateKey;
@@ -110,6 +128,7 @@ export class AminoWallet {
     const signature = await secp256k1.sign(messageHash, this.privateKey, {
       extraEntropy: true,
       der: false,
+      canonical: true,
     });
 
     return {

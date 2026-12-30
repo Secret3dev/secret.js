@@ -4,7 +4,7 @@ export type SendAction = {
   recipient: string;
   recipient_code_hash?: string;
   amount: string;
-  msg?: BinaryData;
+  msg?: string | ArrayBuffer | ArrayBufferView;
   memo?: string;
 };
 

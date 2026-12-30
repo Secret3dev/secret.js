@@ -1,0 +1,62 @@
+{
+  "name": "@secret3/zone-sdk",
+  "version": "0.1.0-rc.1",
+  "private": true,
+  "description": "Typed TypeScript client and Intel TDX attestation verifier for Secret Zone TDs (Sites, Bucket, CVM, Secret SI, Secret Router).",
+  "license": "MIT",
+  "author": "Secret3dev",
+  "homepage": "https://github.com/Secret3dev/secret.js/tree/master/packages/zone-sdk#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Secret3dev/secret.js.git",
+    "directory": "packages/zone-sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/Secret3dev/secret.js/issues"
+  },
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/types/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js"
+    },
+    "./tdx": {
+      "types": "./dist/types/tdx.d.ts",
+      "import": "./dist/esm/tdx.js",
+      "require": "./dist/cjs/tdx.js"
+    },
+    "./auth": {
+      "types": "./dist/types/auth.d.ts",
+      "import": "./dist/esm/auth.js",
+      "require": "./dist/cjs/auth.js"
+    },
+    "./routes": {
+      "types": "./dist/types/routes.d.ts",
+      "import": "./dist/esm/routes.js",
+      "require": "./dist/cjs/routes.js"
+    },
+    "./client": {
+      "types": "./dist/types/client.d.ts",
+      "import": "./dist/esm/client.js",
+      "require": "./dist/cjs/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "package.json",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "rm -rf ./dist && tsc -p tsconfig.cjs.json && tsc -p tsconfig.esm.json && tsc -p tsconfig.types.json && node ../../scripts/write_esm_pkg.js dist/esm && node ../../scripts/fix_esm_specifiers.js dist/esm",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@noble/hashes": "1.8.2"
+  }
+}

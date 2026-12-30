@@ -5,6 +5,8 @@ import { base64PubkeyToAddress, stringToCoins } from "../../../index";
 import { AminoSigner } from "../../../wallet_amino";
 import { StdSignDoc, serializeSignDoc } from "@cosmjs/amino";
 
+export const SECP256K1_AMINO_PUBKEY_TYPE = "tendermint/PubKeySecp256k1";
+
 export class PermitError extends Error {
   readonly type = "PermitError";
   constructor(message: string) {
@@ -61,6 +63,20 @@ export class PermissionNotInPermit extends PermitError {
   }
 }
 
+export class ChainIdMismatch extends PermitError {
+  expectedChainId: string;
+  permitChainId: string;
+
+  constructor(expectedChainId: string, permitChainId: string) {
+    super(
+      `Permit chain_id ${permitChainId} does not match expected ${expectedChainId}`,
+    );
+    this.name = "ChainIdMismatch";
+    this.expectedChainId = expectedChainId;
+    this.permitChainId = permitChainId;
+  }
+}
+
 export type Permission = "owner" | "history" | "balance" | "allowance";
 
 export interface StdSignature {
@@ -110,7 +126,7 @@ export const newSignDoc = (
     memo: "", // Must be empty
   };
 };
-//
+
 export const newPermit = async (
   signer: AminoSigner,
   owner: string,
@@ -192,9 +208,28 @@ export const validatePermit = (
   contract: string,
   permissions: Permission[],
   exceptions: boolean = true,
+  expectedChainId?: string,
 ): boolean => {
+  if (!permit?.params || !permit?.signature?.pub_key) {
+    if (!exceptions) {
+      return false;
+    }
+    throw new PermitError("Malformed permit");
+  }
+
+  if (
+    expectedChainId !== undefined &&
+    permit.params.chain_id !== expectedChainId
+  ) {
+    if (!exceptions) {
+      return false;
+    }
+    throw new ChainIdMismatch(expectedChainId, permit.params.chain_id);
+  }
+
   // check if contract is valid
-  let contractInPermit = permit.params.allowed_tokens.includes(contract);
+  const contractInPermit = Array.isArray(permit.params.allowed_tokens) &&
+    permit.params.allowed_tokens.includes(contract);
 
   if (!contractInPermit) {
     if (!exceptions) {
@@ -203,9 +238,10 @@ export const validatePermit = (
     throw new ContractNotInPermit(contract, permit.params.allowed_tokens);
   }
 
-  let permissionInPermit = permit.params.permissions.find((p) =>
-    permissions.includes(p),
-  );
+  const permissionInPermit =
+    Array.isArray(permissions) &&
+    Array.isArray(permit.params.permissions) &&
+    permit.params.permissions.find((p) => permissions.includes(p));
 
   if (!permissionInPermit) {
     if (!exceptions) {
@@ -214,10 +250,22 @@ export const validatePermit = (
     throw new PermissionNotInPermit(permissions, permit.params.permissions);
   }
 
+  if (permit.signature.pub_key.type !== SECP256K1_AMINO_PUBKEY_TYPE) {
+    if (!exceptions) {
+      return false;
+    }
+    throw new PermitError(
+      `Unsupported pubkey type: ${String(permit.signature.pub_key.type)}`,
+    );
+  }
+
   let hrp = "";
   try {
     hrp = fromBech32(address).prefix;
   } catch {
+    if (!exceptions) {
+      return false;
+    }
     throw new Error(
       `Address address=${address} must be a valid bech32 address`,
     );
@@ -225,8 +273,15 @@ export const validatePermit = (
 
   let permitAcc = "";
   try {
+    const pubkeyBytes = fromBase64(permit.signature.pub_key.value);
+    if (pubkeyBytes.length !== 33) {
+      throw new Error("Compressed secp256k1 pubkey must be 33 bytes");
+    }
     permitAcc = base64PubkeyToAddress(permit.signature.pub_key.value, hrp);
-  } catch (e) {
+  } catch {
+    if (!exceptions) {
+      return false;
+    }
     throw new PermitError("Pubkey invalid");
   }
 
@@ -240,7 +295,7 @@ export const validatePermit = (
   let sigIsValid = false;
   try {
     sigIsValid = _validate_sig(permit);
-  } catch (e) {
+  } catch {
     if (!exceptions) {
       return false;
     }
@@ -265,20 +320,22 @@ export const validatePermit = (
 };
 
 const _validate_sig = (permit: Permit): boolean => {
-  let signDoc = newSignDoc(
+  const signDoc = newSignDoc(
     permit.params.chain_id,
     permit.params.permit_name,
     permit.params.allowed_tokens,
     permit.params.permissions,
   );
   const messageHash = sha256(serializeSignDoc(signDoc));
-  let sig = secp256k1.Signature.fromCompact(
-    fromBase64(permit.signature.signature),
-  );
+  const rawSig = fromBase64(permit.signature.signature);
+  if (rawSig.length !== 64) {
+    return false;
+  }
+  const pubkeyBytes = fromBase64(permit.signature.pub_key.value);
+  if (pubkeyBytes.length !== 33) {
+    return false;
+  }
+  const sig = secp256k1.Signature.fromCompact(rawSig);
 
-  return secp256k1.verify(
-    sig,
-    messageHash,
-    fromBase64(permit.signature.pub_key.value),
-  );
+  return secp256k1.verify(sig, messageHash, pubkeyBytes, { strict: true });
 };

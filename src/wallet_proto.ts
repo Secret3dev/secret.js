@@ -26,6 +26,7 @@ export class Wallet extends AminoWallet {
     const signature = await secp256k1.sign(messageHash, this.privateKey, {
       extraEntropy: true,
       der: false,
+      canonical: true,
     });
 
     return {

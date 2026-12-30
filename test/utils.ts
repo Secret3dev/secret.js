@@ -1,5 +1,5 @@
-import { IbcClient, Link } from "@confio/relayer";
-import { ChannelPair } from "@confio/relayer/build/lib/link";
+type Link = any;
+type ChannelPair = any;
 import { stringToPath } from "@cosmjs/crypto";
 import { DirectSecp256k1HdWallet } from "@cosmjs/proto-signing";
 import { ModuleAccount } from "../src/grpc_gateway/cosmos/auth/v1beta1/auth.pb";
@@ -275,6 +275,8 @@ export async function getBalance(
 }
 
 export async function createIbcConnection(): Promise<Link> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { IbcClient, Link } = require("@confio/relayer");
   // Create signers as LocalSecret account d
   // (Both sides are localsecret so same account can be used on both sides)
   const signerA = await DirectSecp256k1HdWallet.fromMnemonic(

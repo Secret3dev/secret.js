@@ -3,10 +3,47 @@ import { hkdf } from "@noble/hashes/hkdf";
 import { sha256 } from "@noble/hashes/sha256";
 import { generateKeyPair, sharedKey as x25519 } from "curve25519-js";
 import * as miscreant from "miscreant";
-import secureRandom from "secure-random";
 import { Query } from "./grpc_gateway/secret/registration/v1beta1/query.pb";
 
 const cryptoProvider = new miscreant.PolyfillCryptoProvider();
+
+/** Fail-closed CSPRNG using WebCrypto getRandomValues (or Node crypto.randomFillSync). */
+function getSecureRandomBytes(length: number): Uint8Array {
+  if (!Number.isInteger(length) || length <= 0) {
+    throw new Error("Random byte length must be a positive integer");
+  }
+  const buf = new Uint8Array(length);
+  const webCrypto = (
+    globalThis as { crypto?: { getRandomValues?: (arr: Uint8Array) => Uint8Array } }
+  ).crypto;
+  if (webCrypto && typeof webCrypto.getRandomValues === "function") {
+    webCrypto.getRandomValues(buf);
+    return buf;
+  }
+  // Node.js fallback for older runtimes where globalThis.crypto is not exposed
+  if (typeof require === "function") {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const nodeCrypto = require("crypto") as {
+      randomFillSync?: (arr: Uint8Array) => Uint8Array;
+    };
+    if (nodeCrypto && typeof nodeCrypto.randomFillSync === "function") {
+      nodeCrypto.randomFillSync(buf);
+      return buf;
+    }
+  }
+  throw new Error(
+    "No cryptographically secure random number generator available in this runtime",
+  );
+}
+
+/** Constant-time check that all bytes in a buffer are zero. */
+function isAllZero(bytes: Uint8Array): boolean {
+  let acc = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    acc |= bytes[i];
+  }
+  return acc === 0;
+}
 
 export interface EncryptionUtils {
   getPubkey: () => Promise<Uint8Array>;
@@ -29,10 +66,10 @@ export class EncryptionUtilsImpl implements EncryptionUtils {
     if (!seed) {
       this.seed = EncryptionUtilsImpl.GenerateNewSeed();
     } else {
-      if (seed.length !== 32) {
+      if (!(seed instanceof Uint8Array) || seed.length !== 32) {
         throw new Error("encryptionSeed must be a Uint8Array of length 32");
       }
-      this.seed = seed;
+      this.seed = Uint8Array.from(seed);
     }
 
     const { privkey, pubkey } = EncryptionUtilsImpl.GenerateNewKeyPairFromSeed(
@@ -52,13 +89,16 @@ export class EncryptionUtilsImpl implements EncryptionUtils {
   }
 
   public static GenerateNewSeed(): Uint8Array {
-    return secureRandom(32, { type: "Uint8Array" });
+    return getSecureRandomBytes(32);
   }
 
   public static GenerateNewKeyPairFromSeed(seed: Uint8Array): {
     privkey: Uint8Array;
     pubkey: Uint8Array;
   } {
+    if (!(seed instanceof Uint8Array) || seed.length !== 32) {
+      throw new Error("seed must be a Uint8Array of length 32");
+    }
     const { private: privkey, public: pubkey } = generateKeyPair(seed);
     return { privkey, pubkey };
   }
@@ -69,15 +109,39 @@ export class EncryptionUtilsImpl implements EncryptionUtils {
     }
 
     const { key } = await Query.TxKey({}, { pathPrefix: this.url });
-    this.consensusIoPubKey = fromBase64(key as unknown as string);
+    const rawKey: unknown = key;
+    let decoded: Uint8Array;
+    if (typeof rawKey === "string" && rawKey.length > 0) {
+      decoded = fromBase64(rawKey);
+    } else if (rawKey instanceof Uint8Array && rawKey.length > 0) {
+      decoded = rawKey;
+    } else {
+      throw new Error("Invalid consensus IO public key received from chain");
+    }
+    if (decoded.length !== 32 || isAllZero(decoded)) {
+      throw new Error(
+        "Consensus IO public key must be a non-zero 32-byte X25519 key",
+      );
+    }
+    const probeIkm = x25519(this.privkey, decoded);
+    if (probeIkm.length !== 32 || isAllZero(probeIkm)) {
+      throw new Error("Invalid X25519 shared secret (low-order public key)");
+    }
+    this.consensusIoPubKey = Uint8Array.from(decoded);
 
     return this.consensusIoPubKey;
   }
 
   public async getTxEncryptionKey(nonce: Uint8Array): Promise<Uint8Array> {
+    if (!(nonce instanceof Uint8Array) || nonce.length !== 32) {
+      throw new Error("nonce must be a Uint8Array of length 32");
+    }
     const consensusIoPubKey = await this.getConsensusIoPubKey();
 
     const txEncryptionIkm = x25519(this.privkey, consensusIoPubKey);
+    if (txEncryptionIkm.length !== 32 || isAllZero(txEncryptionIkm)) {
+      throw new Error("Invalid X25519 shared secret (low-order public key)");
+    }
     const txEncryptionKey = hkdf(
       sha256,
       Uint8Array.from([...txEncryptionIkm, ...nonce]),
@@ -92,7 +156,7 @@ export class EncryptionUtilsImpl implements EncryptionUtils {
     contractCodeHash: string,
     msg: object,
   ): Promise<Uint8Array> {
-    const nonce = secureRandom(32, { type: "Uint8Array" });
+    const nonce = getSecureRandomBytes(32);
 
     const txEncryptionKey = await this.getTxEncryptionKey(nonce);
 
@@ -114,8 +178,10 @@ export class EncryptionUtilsImpl implements EncryptionUtils {
     ciphertext: Uint8Array,
     nonce: Uint8Array,
   ): Promise<Uint8Array> {
-    if (!ciphertext?.length) {
-      return new Uint8Array();
+    if (!(ciphertext instanceof Uint8Array) || ciphertext.length < 16) {
+      throw new Error(
+        "ciphertext must be a Uint8Array of at least 16 bytes (AES-SIV tag)",
+      );
     }
 
     const txEncryptionKey = await this.getTxEncryptionKey(nonce);

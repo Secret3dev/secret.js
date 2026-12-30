@@ -1,7 +1,6 @@
-// conditinally load cross-fetch for nodejs and react-native
-if (typeof window === "undefined" || typeof window.fetch === "undefined") {
-  const fetch = require("cross-fetch");
-  global.fetch = fetch;
+// Conditionally polyfill fetch for legacy Node.js (<18) / React Native CJS runtimes
+if (typeof globalThis.fetch === "undefined" && typeof require === "function") {
+  (globalThis as unknown as { fetch: unknown }).fetch = require("cross-fetch");
 }
 
 import {
@@ -186,6 +185,7 @@ import {
 import { AuthQuerier } from "./query/auth";
 import { AuthzQuerier } from "./query/authz";
 import { BankQuerier } from "./query/bank";
+import { CheckpointQuerier } from "./query/checkpoint";
 import { ComputeQuerier } from "./query/compute";
 import { DistributionQuerier } from "./query/distribution";
 import { EmergencyButtonQuerier } from "./query/emergency_button";
@@ -193,6 +193,8 @@ import { EvidenceQuerier } from "./query/evidence";
 import { FeegrantQuerier } from "./query/feegrant";
 import { GovV1Beta1Querier } from "./query/gov_v1beta1";
 import { GovV1Querier } from "./query/gov_v1";
+import { HostQuerier } from "./query/host";
+import { LegacyunwrapQuerier } from "./query/legacyunwrap";
 import { IbcChannelQuerier } from "./query/ibc_channel";
 import { IbcClientQuerier } from "./query/ibc_client";
 import { IbcConnectionQuerier } from "./query/ibc_connection";
@@ -203,12 +205,16 @@ import { IbcPacketForwardQuerier } from "./query/ibc_packet_forward";
 import { IbcTransferQuerier } from "./query/ibc_transfer";
 import { MintQuerier } from "./query/mint";
 import { ParamsQuerier } from "./query/params";
+import { PccsQuerier } from "./query/pccs";
+import { ProgramQuerier } from "./query/program";
 import { RegistrationQuerier } from "./query/registration";
 import { SlashingQuerier } from "./query/slashing";
 import { StakingQuerier } from "./query/staking";
 import { TendermintQuerier } from "./query/tendermint";
 import { UpgradeQuerier } from "./query/upgrade";
+import { VaultQuerier } from "./query/vault";
 import { ConsensusQuerier } from "./query/consensus";
+import { createV2TxModules, V2TxModules } from "./tx/v2_registry";
 import {
   Msg,
   MsgClearAdmin,
@@ -478,6 +484,12 @@ export type Querier = {
   app: AppQuerier;
   orm: OrmQuerier;
   autocli: AutoCliQuerier;
+  checkpoint: CheckpointQuerier;
+  host: HostQuerier;
+  legacyunwrap: LegacyunwrapQuerier;
+  pccs: PccsQuerier;
+  program: ProgramQuerier;
+  vault: VaultQuerier;
 };
 
 export type ArrayLog = Array<{
@@ -863,7 +875,7 @@ export type TxSender = {
     createPermanentLockedAccount: SingleMsgTx<MsgCreatePermanentLockedAccountParams>;
     createPeriodicVestingAccount: SingleMsgTx<MsgCreatePeriodicVestingAccountParams>;
   };
-};
+} & V2TxModules<TxOptions, TxResponse, SimulateResponse>;
 
 type ComputeMsgToNonce = { [msgIndex: number]: Uint8Array };
 
@@ -920,6 +932,12 @@ export class SecretNetworkClient {
       orm: new OrmQuerier(options.url),
       app: new AppQuerier(options.url),
       autocli: new AutoCliQuerier(options.url),
+      checkpoint: new CheckpointQuerier(options.url),
+      host: new HostQuerier(options.url),
+      legacyunwrap: new LegacyunwrapQuerier(options.url),
+      pccs: new PccsQuerier(options.url),
+      program: new ProgramQuerier(options.url),
+      vault: new VaultQuerier(options.url),
       getTx: (hash, ibcTxOptions) => this.getTx(hash, ibcTxOptions),
       txsQuery: (query, ibcTxOptions, pagination, order_by) =>
         this.txsQuery(query, ibcTxOptions, pagination, order_by),
@@ -935,8 +953,9 @@ export class SecretNetworkClient {
 
     this.utils = { accessControl: { permit: new PermitSigner(this.wallet) } };
 
-    // TODO fix this "any"
-    const doMsg = (msgClass: any): SingleMsgTx<any> => {
+    const doMsg = (
+      msgClass: new (params: any) => Msg,
+    ): SingleMsgTx<any> => {
       const func = (params: MsgParams, options?: TxOptions) => {
         return this.tx.broadcast([new msgClass(params)], options);
       };
@@ -1072,6 +1091,7 @@ export class SecretNetworkClient {
         createPermanentLockedAccount: doMsg(MsgCreatePermanentLockedAccount),
         createPeriodicVestingAccount: doMsg(MsgCreatePeriodicVestingAccount),
       },
+      ...createV2TxModules<TxOptions, TxResponse, SimulateResponse>(doMsg),
     };
 
     if (options.encryptionUtils) {
@@ -1431,6 +1451,7 @@ export class SecretNetworkClient {
             const decoded = MsgInstantiateContractResponse.decode(
               txMsgData.msg_responses[msgIndex].value,
             );
+            if (!decoded.data?.length) continue;
             const decrypted = fromBase64(
               fromUtf8(await this.encryptionUtils.decrypt(decoded.data, nonce)),
             );
@@ -1444,6 +1465,7 @@ export class SecretNetworkClient {
             const decoded = MsgExecuteContractResponse.decode(
               txMsgData.msg_responses[msgIndex].value,
             );
+            if (!decoded.data?.length) continue;
             const decrypted = fromBase64(
               fromUtf8(await this.encryptionUtils.decrypt(decoded.data, nonce)),
             );
@@ -1456,6 +1478,7 @@ export class SecretNetworkClient {
             const decoded = MsgMigrateContractResponse.decode(
               txMsgData.msg_responses[msgIndex].value,
             );
+            if (!decoded.data?.length) continue;
             const decrypted = fromBase64(
               fromUtf8(await this.encryptionUtils.decrypt(decoded.data, nonce)),
             );
